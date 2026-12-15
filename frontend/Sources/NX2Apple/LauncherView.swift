@@ -750,7 +750,7 @@ struct LauncherView: View {
             if !sheetOpen, page == .library, let focused = padFocus.focused, focused.hasPrefix("card."),
                let uuid = UUID(uuidString: String(focused.dropFirst(5))),
                let game = filteredGames.first(where: { $0.id == uuid }) {
-                _ = moveCollectionFocus(game, by: step)
+                moveCardFocusWithPad(game, by: step)   // fork: custom games (CustomGameCards.swift)
             } else {
                 padFocus.horizontal(step)
             }

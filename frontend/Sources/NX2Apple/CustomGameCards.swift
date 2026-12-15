@@ -55,7 +55,8 @@ struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the en
 
     /// The keys of the cards in the order they are drawn, for the arrow keys and the controller.
     private var keys: [String] { store.entries.map(\.id.uuidString) + [Self.addID] }
-    private func padID(_ key: String) -> String { "card.custom." + key }   // "card.": the row scrolls to a focused card by this prefix
+    /// Not "card.": that prefix means a game of the library to the launcher and to its tests.
+    private func padID(_ key: String) -> String { "customgame." + key }
     private func isFocused(_ key: String) -> Bool { (padFocus.visible && padFocus.focused == padID(key)) || keyboardFocus == key }
 
     /// Left or right from a card. False at the ends, where the controller goes on to whatever is beside the cards.
@@ -74,6 +75,7 @@ struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the en
             .focusable()
             .focused($keyboardFocus, equals: key)
             .background(CustomCardKeyboardActions(enabled: keyboardFocus == key, activate: activate))
+            .background(CustomCardReveal(active: isFocused(key)))
             .padTarget(padID(key), scope: "main", radius: 7, activate: activate,
                        adjust: { step in if !move(from: key, by: step) { padFocus.move(dx: CGFloat(step), dy: 0) } })
             .environment(\.padRingStyle, .none)   // the artwork draws the focus ring (dsCardArt)
@@ -254,6 +256,41 @@ private struct CustomAppCard: SwiftUI.View {
             picture = CustomAppConsoleArt.picture(for: entry)
         }
     }
+}
+
+extension LauncherView {
+    /// The controller's left or right on a game's card. Upstream steps through the library's games only and stops on the last one,
+    /// so the added games beside it could not be reached. Here the step goes to the next game while its card is drawn, and
+    /// otherwise to whatever stands beside the card: an added game, the Add game card, Show all.
+    func moveCardFocusWithPad(_ game: LibraryGame, by step: Int) {
+        let list = filteredGames
+        if let index = list.firstIndex(where: { $0.id == game.id }), list.indices.contains(index + step),
+           showsAllGames || padFocus.frame(of: "card." + list[index + step].id.uuidString) != nil {
+            moveCollectionFocus(game, by: step)
+        } else {
+            padFocus.move(dx: CGFloat(step), dy: 0)
+        }
+    }
+}
+
+/// Scrolls a card into view when the keyboard or the controller lands on it. The library's own scrolling follows only its games'
+/// ids, so the card asks AppKit: every scroll view around it (the row, the page) moves as far as it needs to.
+private struct CustomCardReveal: NSViewRepresentable {
+    let active: Bool
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+        guard active, context.coordinator.wasActive == false else { context.coordinator.wasActive = active; return }
+        context.coordinator.wasActive = true
+        DispatchQueue.main.async {
+            NSAnimationContext.runAnimationGroup { animation in
+                animation.duration = 0.2
+                animation.allowsImplicitAnimation = true
+                view.scrollToVisible(view.bounds.insetBy(dx: -24, dy: -40))
+            }
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator { var wasActive = false }
 }
 
 /// Return and Space on the card the keyboard is on, as a game's card has them.
