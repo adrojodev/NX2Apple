@@ -38,7 +38,7 @@ extension LauncherView {
                 case .down: guard let columns else { return }; step = columns
                 default: return
                 }
-                _ = moveCollectionFocus(game, in: list, by: step)
+                if !moveCollectionFocus(game, in: list, by: step), step == 1 { CustomGameCards.takeKeyboardFocus.send() }   // fork: custom games
             }
         if #available(macOS 14, *) { card.focusEffectDisabled() }
         else { card }

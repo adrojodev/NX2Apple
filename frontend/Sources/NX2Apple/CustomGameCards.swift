@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import Combine
 import NXCore
 import NXModel
 import NXLauncher
@@ -19,6 +20,12 @@ struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the en
     @EnvironmentObject private var loc: Localizer
     @State private var selected: UUID?
     @State private var dropTargeted = false
+    @EnvironmentObject private var padFocus: PadFocus
+    /// The card the Tab key or the arrow keys are on: an entry's id, or `addID` for the last card.
+    @FocusState private var keyboardFocus: String?
+    private static let addID = "add"
+    /// Right arrow on the library's last card: the keyboard goes on to the first of these (LauncherView+LibraryCards.swift).
+    static let takeKeyboardFocus = PassthroughSubject<Void, Never>()
 
     /// One store for the window: the cards are drawn in the row, in the grid and in console mode.
     /// Under XCTest it is an empty list in a temporary folder: the launcher's tests never read or change the player's games.
@@ -34,13 +41,50 @@ struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the en
 
     var body: some View {
         ForEach(store.entries) { entry in
-            CustomAppCard(entry: entry, available: store.isAvailable(entry), width: width, selected: selected == entry.id,
-                          missingLabel: t(.missing),
-                          select: { selected = entry.id },
-                          open: { open(entry) },
-                          menu: { menuItems(entry) })
+            let key = entry.id.uuidString
+            reachable(CustomAppCard(entry: entry, available: store.isAvailable(entry), width: width, selected: selected == entry.id,
+                                    focused: isFocused(key), missingLabel: t(.missing),
+                                    select: { selected = entry.id },
+                                    open: { open(entry) },
+                                    menu: { menuItems(entry) }),
+                      key: key, activate: { open(entry) })
         }
-        addCard
+        reachable(addCard, key: Self.addID, activate: pickApps)
+            .onReceive(Self.takeKeyboardFocus) { keyboardFocus = keys.first }
+    }
+
+    /// The keys of the cards in the order they are drawn, for the arrow keys and the controller.
+    private var keys: [String] { store.entries.map(\.id.uuidString) + [Self.addID] }
+    private func padID(_ key: String) -> String { "card.custom." + key }   // "card.": the row scrolls to a focused card by this prefix
+    private func isFocused(_ key: String) -> Bool { (padFocus.visible && padFocus.focused == padID(key)) || keyboardFocus == key }
+
+    /// Left or right from a card. False at the ends, where the controller goes on to whatever is beside the cards.
+    @discardableResult private func move(from key: String, by step: Int) -> Bool {
+        guard let index = keys.firstIndex(of: key), keys.indices.contains(index + step) else { return false }
+        let next = keys[index + step]
+        keyboardFocus = next
+        if padFocus.visible { padFocus.focusAfterScroll(padID(next)) }
+        return true
+    }
+
+    /// What a game's card has in the library, for these cards: the Tab key and the arrow keys reach it, Return or Space starts
+    /// it, and the controller focuses it (A starts it, left and right move on).
+    @ViewBuilder private func reachable<Card: SwiftUI.View>(_ card: Card, key: String, activate: @escaping () -> Void) -> some SwiftUI.View {
+        let wired = card
+            .focusable()
+            .focused($keyboardFocus, equals: key)
+            .background(CustomCardKeyboardActions(enabled: keyboardFocus == key, activate: activate))
+            .padTarget(padID(key), scope: "main", radius: 7, activate: activate,
+                       adjust: { step in if !move(from: key, by: step) { padFocus.move(dx: CGFloat(step), dy: 0) } })
+            .environment(\.padRingStyle, .none)   // the artwork draws the focus ring (dsCardArt)
+            .onMoveCommand { direction in
+                switch direction {
+                case .left: move(from: key, by: -1)
+                case .right: move(from: key, by: 1)
+                default: break
+                }
+            }
+        if #available(macOS 14, *) { wired.focusEffectDisabled() } else { wired }
     }
 
     /// The last card: the way to add a game, in a card's footprint.
@@ -55,7 +99,7 @@ struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the en
                 .foregroundStyle(LauncherPalette.text)
                 .frame(width: width, height: width / LibraryCardLayout.aspect)
                 .background(LauncherPalette.ink(dropTargeted ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: LibraryCardLayout.radius))
-                .dsCardArt(radius: LibraryCardLayout.radius, selected: false, focused: false)
+                .dsCardArt(radius: LibraryCardLayout.radius, selected: false, focused: isFocused(Self.addID))
                 Text(t(.add)).font(DS.Font.headline).lineLimit(1)
             }
             .frame(width: width, alignment: .leading)
@@ -160,6 +204,7 @@ private struct CustomAppCard: SwiftUI.View {
     let available: Bool
     let width: CGFloat
     let selected: Bool
+    var focused = false
     let missingLabel: String
     let select: () -> Void
     let open: () -> Void
@@ -186,7 +231,7 @@ private struct CustomAppCard: SwiftUI.View {
                 .overlay(alignment: .topLeading) {
                     if let chip { DSTag(chip).padding(DS.Interaction.chipInset) }
                 }
-                .dsCardArt(radius: LibraryCardLayout.radius, selected: selected, focused: false)
+                .dsCardArt(radius: LibraryCardLayout.radius, selected: selected, focused: focused)
                 Text(entry.name).font(DS.Font.headline).lineLimit(1).opacity(available ? 1 : 0.6)
             }
             .frame(width: width, alignment: .leading)
@@ -208,6 +253,20 @@ private struct CustomAppCard: SwiftUI.View {
         .task(id: entry.artworkPath + "|" + entry.path + "|" + String(available)) {
             picture = CustomAppConsoleArt.picture(for: entry)
         }
+    }
+}
+
+/// Return and Space on the card the keyboard is on, as a game's card has them.
+private struct CustomCardKeyboardActions: SwiftUI.View {
+    let enabled: Bool
+    let activate: () -> Void
+    var body: some SwiftUI.View {
+        VStack(spacing: 0) {
+            Button(action: activate) { EmptyView() }
+                .keyboardShortcut(enabled ? KeyboardShortcut(.return, modifiers: []) : nil)
+            Button(action: activate) { EmptyView() }
+                .keyboardShortcut(enabled ? KeyboardShortcut(.space, modifiers: []) : nil)
+        }.buttonStyle(.plain).hidden().accessibilityHidden(true)
     }
 }
 
