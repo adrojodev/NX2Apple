@@ -63,6 +63,7 @@ extension LauncherView {
     }
 
     private func cardContextItems(_ game: LibraryGame, ready: Bool) -> [ManageItem] {
+        if let items = customGameManageItems(game) { return items }   // fork: custom games (CustomGameLibrary.swift)
         let descriptor = heroPrimaryDescriptor(for: game)
         var items = [
             ManageItem(id: "ctx.primary", symbol: descriptor.symbol, title: descriptor.title, enabled: descriptor.enabled) {

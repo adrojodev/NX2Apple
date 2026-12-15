@@ -231,6 +231,7 @@ extension LauncherView {
     }
 
     func primaryAction(_ game: LibraryGame) {
+        if playCustomGame(game) { return }   // fork: custom games (CustomGameLibrary.swift)
         if game.primary == .openOnDevice {
             openOnDevice(game)
             return

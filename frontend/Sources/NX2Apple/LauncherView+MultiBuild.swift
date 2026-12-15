@@ -57,6 +57,7 @@ extension LauncherView {
 
     /// The Manage menu's rows for a game, wired to the launcher's sheets and multi-engine actions.
     func manageItems(_ game: LibraryGame) -> [ManageItem] {
+        if let items = customGameManageItems(game) { return items }   // fork: custom games (CustomGameLibrary.swift)
         let builtUpstreams = game.sortedMacBuilds.map(\.upstream)
         let activeUpstream = game.activeMacUpstream(defaults: library.defaults)
         return ManageItem.list(

@@ -51,7 +51,7 @@ struct LibraryGame: Codable, Identifiable, Equatable {
               app.titleID == titleID else { return nil }
         return app
     }
-    var isReady: Bool { playableMacBundle != nil }
+    var isReady: Bool { playableMacBundle != nil || isCustomGameReady }   // fork: custom games (CustomGameLibrary.swift)
 
     /// The package Play opens, never the newer source inputs or an iPhone build.
     var playVersion: String? { playableMacBundle?.version }
@@ -76,7 +76,7 @@ struct LibraryGame: Codable, Identifiable, Equatable {
 
     /// What "Reveal in Finder" shows: the Mac app if it exists, else the IPA, else the iOS app; nil when none does (the item is hidden).
     var revealTarget: String? {
-        if isReady { return appPath }
+        if isReady { return customGamePath ?? appPath }   // fork: custom games
         if hasIPA && !ipaPath.isEmpty { return ipaPath }
         if hasIOSApp { return iosAppPath }
         return nil
@@ -203,6 +203,7 @@ final class GameLibrary: ObservableObject {
         migrateLegacyBuildsIfNeeded()
         pruneMissingPaths(volumes: volumes)
         selectedID = defaultSelectedID()
+        if file == nil { CustomGameSync.attachSoon(self) }   // fork: custom games (CustomGameLibrary.swift)
         activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.invalidateArtworkStates()
         }

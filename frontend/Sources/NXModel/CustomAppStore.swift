@@ -18,6 +18,7 @@ import NXCore
         self.fileManager = fileManager
         self.now = now
         entries = CustomAppEntries.load(from: directory)
+        if !entries.isEmpty { save() }   // an entry written by hand without an id keeps the one it got here
     }
 
     package func entry(_ id: UUID) -> CustomAppEntry? { entries.first { $0.id == id } }
@@ -31,6 +32,13 @@ import NXCore
         let added = updated.count - entries.count
         if added > 0 { entries = updated; save() }
         return added
+    }
+
+    /// Puts back an entry that is known elsewhere (the library still has its game) and missing here.
+    package func restore(_ entry: CustomAppEntry) {
+        guard !entry.path.isEmpty, self.entry(entry.id) == nil else { return }
+        entries.append(entry)
+        save()
     }
 
     package func rename(_ id: UUID, to name: String) {

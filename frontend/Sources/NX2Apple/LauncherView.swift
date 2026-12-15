@@ -757,7 +757,7 @@ struct LauncherView: View {
         case .a: padFocus.activate()
         case .x:
             if !sheetOpen, page == .library,
-               let game = library.selected, game.isReady { optionsFor = game.id }
+               let game = library.selected, game.isReady, !game.isCustomGame { optionsFor = game.id }   // fork: custom games have no engine options
         case .l, .r:
             guard !sheetOpen, let at = LauncherPage.allCases.firstIndex(of: page) else { return }
             let pages = LauncherPage.allCases

@@ -156,7 +156,7 @@ struct LibraryArtworkState: Equatable {
     init(_ game: LibraryGame, building: Bool = false, queued: Bool = false, onConnectedDevice: Bool = false, exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) {
         var missingMacData = false
         var detectedUpstream: EngineUpstreamKind? = nil
-        if game.appPath.isEmpty { mac = false }
+        if game.appPath.isEmpty { mac = game.isCustomGameReady }   // fork: custom games (CustomGameLibrary.swift)
         else {
             do {
                 let bundle = try MacGameBundle.read(URL(fileURLWithPath: game.appPath))

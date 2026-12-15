@@ -400,6 +400,7 @@ extension LauncherView {
 
     @ViewBuilder private func metadataBadgeContent(_ game: LibraryGame) -> some View {
         Group {
+            CustomGamePlatformTag(game: game)   // fork: custom games (CustomGameLibrary.swift)
             if let played = heroPlayTime(for: game) {
                 DSTag(played)
                     .help(loc.t("activity.totalTime"))

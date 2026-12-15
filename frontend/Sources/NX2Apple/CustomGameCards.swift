@@ -7,90 +7,50 @@ import NXModel
 import NXLauncher
 
 // Fork addition (adrojodev/NX2Apple): games the player adds by hand (a native Mac port of a game of another console, any game
-// that is an app or an executable), shown in the library as games: their cards sit in the Recently played row and in the All
-// games grid, after the library's own. The whole feature is in the CustomApp* files. Upstream files only call
-// `CustomGameCards(width:)`, in lines marked "fork: custom games".
+// that is an app or an executable). They are games of the library like the ones the launcher builds (CustomGameLibrary.swift
+// keeps a LibraryGame for each), so their cards, the hero and Play are the library's own. This file is the way in: the Add game
+// card at the end of the Recently played row and of the All games grid. Upstream files only call `CustomGameCards(width:)`, in
+// lines marked "fork: custom games".
 
-/// The added games' cards and, last, the card that adds one. It has no container of its own: the cards flow into the row or the
-/// grid that holds it. A click starts the game (there is no hero with a Play button for these, so the card is the button), a
-/// right click has the rest (rename, console, cover, launch arguments, reveal, remove). A game can be dropped on the last card.
+/// The card that adds a game, in a card's footprint. It has no container of its own: it flows into the row or the grid that
+/// holds it. A click picks an app, and an app can be dropped on it. The Tab key, the arrow keys and the controller reach it.
 struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the end of this file
     let width: CGFloat
-    @ObservedObject private var store = CustomGameCards.shared
     @EnvironmentObject private var loc: Localizer
-    @State private var selected: UUID?
-    @State private var dropTargeted = false
     @EnvironmentObject private var padFocus: PadFocus
-    /// The card the Tab key or the arrow keys are on: an entry's id, or `addID` for the last card.
-    @FocusState private var keyboardFocus: String?
-    private static let addID = "add"
-    /// Right arrow on the library's last card: the keyboard goes on to the first of these (LauncherView+LibraryCards.swift).
-    static let takeKeyboardFocus = PassthroughSubject<Void, Never>()
+    @State private var dropTargeted = false
+    @FocusState private var keyboardFocus: Bool
 
-    /// One store for the window: the cards are drawn in the row, in the grid and in console mode.
+    /// One store for the app: the entries behind the added games.
     /// Under XCTest it is an empty list in a temporary folder: the launcher's tests never read or change the player's games.
     @MainActor static let shared: CustomAppStore = {
         guard NSClassFromString("XCTestCase") != nil else { return CustomAppStore() }
         return CustomAppStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("custom-games-tests-" + UUID().uuidString))
     }()
 
-    /// The Recently played row of an empty library shows these cards (at least the one that adds a game) and no placeholders.
+    /// The Recently played row of an empty library shows this card and no placeholders.
     static let fillsEmptyRow = true
+    /// Right arrow on the library's last card: the keyboard goes on to this card (LauncherView+LibraryCards.swift).
+    static let takeKeyboardFocus = PassthroughSubject<Void, Never>()
+    /// Not "card.": that prefix means a game of the library to the launcher and to its tests.
+    static let padID = "customgame.add"
 
     private func t(_ key: CustomAppText.Key) -> String { CustomAppText.string(key, code: loc.lang.code) }
+    private var focused: Bool { (padFocus.visible && padFocus.focused == Self.padID) || keyboardFocus }
 
-    var body: some View {
-        ForEach(store.entries) { entry in
-            let key = entry.id.uuidString
-            reachable(CustomAppCard(entry: entry, available: store.isAvailable(entry), width: width, selected: selected == entry.id,
-                                    focused: isFocused(key), missingLabel: t(.missing),
-                                    select: { selected = entry.id },
-                                    open: { open(entry) },
-                                    menu: { menuItems(entry) }),
-                      key: key, activate: { open(entry) })
-        }
-        reachable(addCard, key: Self.addID, activate: pickApps)
-            .onReceive(Self.takeKeyboardFocus) { keyboardFocus = keys.first }
-    }
-
-    /// The keys of the cards in the order they are drawn, for the arrow keys and the controller.
-    private var keys: [String] { store.entries.map(\.id.uuidString) + [Self.addID] }
-    /// Not "card.": that prefix means a game of the library to the launcher and to its tests.
-    private func padID(_ key: String) -> String { "customgame." + key }
-    private func isFocused(_ key: String) -> Bool { (padFocus.visible && padFocus.focused == padID(key)) || keyboardFocus == key }
-
-    /// Left or right from a card. False at the ends, where the controller goes on to whatever is beside the cards.
-    @discardableResult private func move(from key: String, by step: Int) -> Bool {
-        guard let index = keys.firstIndex(of: key), keys.indices.contains(index + step) else { return false }
-        let next = keys[index + step]
-        keyboardFocus = next
-        if padFocus.visible { padFocus.focusAfterScroll(padID(next)) }
-        return true
-    }
-
-    /// What a game's card has in the library, for these cards: the Tab key and the arrow keys reach it, Return or Space starts
-    /// it, and the controller focuses it (A starts it, left and right move on).
-    @ViewBuilder private func reachable<Card: SwiftUI.View>(_ card: Card, key: String, activate: @escaping () -> Void) -> some SwiftUI.View {
-        let wired = card
+    var body: some SwiftUI.View {
+        let card = addCard
             .focusable()
-            .focused($keyboardFocus, equals: key)
-            .background(CustomCardKeyboardActions(enabled: keyboardFocus == key, activate: activate))
-            .background(CustomCardReveal(active: isFocused(key)))
-            .padTarget(padID(key), scope: "main", radius: 7, activate: activate,
-                       adjust: { step in if !move(from: key, by: step) { padFocus.move(dx: CGFloat(step), dy: 0) } })
+            .focused($keyboardFocus)
+            .background(CustomCardKeyboardActions(enabled: keyboardFocus, activate: pickApps))
+            .background(CustomCardReveal(active: focused))
+            .padTarget(Self.padID, scope: "main", radius: 7, activate: pickApps)
             .environment(\.padRingStyle, .none)   // the artwork draws the focus ring (dsCardArt)
-            .onMoveCommand { direction in
-                switch direction {
-                case .left: move(from: key, by: -1)
-                case .right: move(from: key, by: 1)
-                default: break
-                }
-            }
-        if #available(macOS 14, *) { wired.focusEffectDisabled() } else { wired }
+            .onReceive(Self.takeKeyboardFocus) { keyboardFocus = true }
+        if #available(macOS 14, *) { card.focusEffectDisabled() } else { card }
     }
 
-    /// The last card: the way to add a game, in a card's footprint.
-    private var addCard: some View {
+    private var addCard: some SwiftUI.View {
         Button(action: pickApps) {
             VStack(alignment: .leading, spacing: LibraryCardLayout.titleSpacing) {
                 VStack(spacing: 8) {
@@ -101,7 +61,7 @@ struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the en
                 .foregroundStyle(LauncherPalette.text)
                 .frame(width: width, height: width / LibraryCardLayout.aspect)
                 .background(LauncherPalette.ink(dropTargeted ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: LibraryCardLayout.radius))
-                .dsCardArt(radius: LibraryCardLayout.radius, selected: false, focused: isFocused(Self.addID))
+                .dsCardArt(radius: LibraryCardLayout.radius, selected: false, focused: focused)
                 Text(t(.add)).font(DS.Font.headline).lineLimit(1)
             }
             .frame(width: width, alignment: .leading)
@@ -112,22 +72,6 @@ struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the en
         .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted, perform: drop)
         .accessibilityLabel(t(.add))
         .accessibilityIdentifier("customGames.add")
-    }
-
-    // MARK: Actions
-
-    private func open(_ entry: CustomAppEntry) {
-        selected = entry.id
-        guard store.isAvailable(entry) else {
-            CustomAppPrompts.notice(String(format: t(.missingDetail), entry.name, entry.path))
-            return
-        }
-        let id = entry.id
-        let failed = t(.openFailed)
-        CustomAppLauncher.open(entry) { problem in
-            if let problem { CustomAppPrompts.notice(String(format: failed, entry.name, problem)) }
-            else { store.markOpened(id) }
-        }
     }
 
     private func pickApps() {
@@ -145,7 +89,7 @@ struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the en
     }
 
     private func add(_ paths: [String]) {
-        if store.add(paths: paths) == 0, !paths.isEmpty { CustomAppPrompts.notice(t(.nothingAdded)) }
+        if CustomGameSync.add(paths: paths) == nil, !paths.isEmpty { CustomAppPrompts.notice(t(.nothingAdded)) }
     }
 
     private func drop(_ providers: [NSItemProvider]) -> Bool {
@@ -158,103 +102,6 @@ struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the en
             }
         }
         return true
-    }
-
-    private func menuItems(_ entry: CustomAppEntry) -> [ManageItem] {
-        let id = entry.id
-        var items = [
-            ManageItem(id: "custom.open", symbol: "play.fill", title: t(.open), enabled: store.isAvailable(entry)) { open(entry) },
-            ManageItem(id: "custom.rename", symbol: "pencil", title: t(.rename), separatorBefore: true) {
-                if let name = CustomAppPrompts.text(title: t(.rename), message: entry.path, value: entry.name, ok: t(.save), cancel: t(.cancel)) {
-                    store.rename(id, to: name)
-                }
-            },
-            ManageItem(id: "custom.platform", symbol: "gamecontroller", title: t(.platform)) {
-                if let platform = CustomAppPrompts.text(title: t(.platform), message: t(.platformHelp), value: entry.platform,
-                                                        ok: t(.save), cancel: t(.cancel)) {
-                    store.setPlatform(platform, for: id)
-                }
-            },
-            ManageItem(id: "custom.artwork", symbol: "photo", title: t(.artwork)) {
-                if let url = CustomAppPrompts.image(title: t(.artwork), prompt: t(.pickPrompt)) { store.setArtwork(from: url, for: id) }
-            }
-        ]
-        if !entry.artworkPath.isEmpty {
-            items.append(ManageItem(id: "custom.artworkReset", symbol: "app.dashed", title: t(.artworkReset)) { store.clearArtwork(for: id) })
-        }
-        items.append(ManageItem(id: "custom.arguments", symbol: "terminal", title: t(.arguments)) {
-            if let line = CustomAppPrompts.text(title: t(.arguments), message: t(.argumentsHelp),
-                                                value: CustomAppEntries.joinArguments(entry.arguments), ok: t(.save), cancel: t(.cancel)) {
-                store.setArguments(line, for: id)
-            }
-        })
-        items.append(ManageItem(id: "custom.reveal", symbol: "folder", title: t(.reveal), enabled: store.isAvailable(entry)) {
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: entry.path)])
-        })
-        items.append(ManageItem(id: "custom.remove", symbol: "trash", title: t(.remove), destructive: true, separatorBefore: true) {
-            if selected == id { selected = nil }
-            store.remove(id)
-        })
-        return items
-    }
-}
-
-/// An added game's card: the footprint and the look of a game's card, with the chosen cover (or the game's own icon on a dark
-/// card) and the console it is from as the chip.
-private struct CustomAppCard: SwiftUI.View {
-    let entry: CustomAppEntry
-    let available: Bool
-    let width: CGFloat
-    let selected: Bool
-    var focused = false
-    let missingLabel: String
-    let select: () -> Void
-    let open: () -> Void
-    let menu: () -> [ManageItem]
-    @State private var picture: NSImage?
-
-    private var chip: String? { available ? (entry.platform.isEmpty ? nil : entry.platform) : missingLabel }
-
-    var body: some View {
-        let height = width / LibraryCardLayout.aspect
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: LibraryCardLayout.titleSpacing) {
-                ZStack {
-                    LauncherPalette.surface
-                    if let picture {
-                        ArtworkFill(image: picture)
-                    } else {
-                        Image(systemName: "gamecontroller").font(.system(size: 30, weight: .light)).foregroundStyle(DS.Color.symbolDefault)
-                    }
-                }
-                .saturation(available ? 1 : 0).opacity(available ? 1 : 0.45)
-                .frame(width: width, height: height).clipped()
-                .clipShape(RoundedRectangle(cornerRadius: LibraryCardLayout.radius))
-                .overlay(alignment: .topLeading) {
-                    if let chip { DSTag(chip).padding(DS.Interaction.chipInset) }
-                }
-                .dsCardArt(radius: LibraryCardLayout.radius, selected: selected, focused: focused)
-                Text(entry.name).font(DS.Font.headline).lineLimit(1).opacity(available ? 1 : 0.6)
-            }
-            .frame(width: width, alignment: .leading)
-            .padding(LibraryCardLayout.inset)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(DSCardButtonStyle())
-        .contextMenu {
-            ForEach(menu()) { item in
-                if item.separatorBefore { Divider() }
-                Button(role: item.destructive ? .destructive : nil) { select(); item.run() } label: { Label(item.title, systemImage: item.symbol) }
-                    .disabled(!item.enabled)
-            }
-        }
-        .help(entry.path)
-        .accessibilityLabel(entry.name)
-        .accessibilityValue(chip ?? "")
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .task(id: entry.artworkPath + "|" + entry.path + "|" + String(available)) {
-            picture = CustomAppConsoleArt.picture(for: entry)
-        }
     }
 }
 
