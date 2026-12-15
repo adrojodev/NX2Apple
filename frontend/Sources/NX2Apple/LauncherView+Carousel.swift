@@ -242,6 +242,7 @@ extension LauncherView {
                 VStack(alignment: .leading, spacing: 12) {
                     noticeSlot(libraryNotices(hero: nil)).padding(.top, 12)
                     collection(width: size.width)
+                    CustomAppsShelf(width: size.width)   // fork: custom apps (CustomAppsShelf.swift)
                 }
             }
             .onChange(of: padFocus.focused) { id in

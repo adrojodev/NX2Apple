@@ -1,0 +1,163 @@
+# Fork only (adrojodev/NX2Apple): keep this fork in step with LNPANDY/NX2Apple without anybody watching it.
+#
+# Two branches:
+#   main    a plain mirror of LNPANDY/NX2Apple main. Nothing of the fork is committed there, so it always fast-forwards.
+#   custom  the fork's default branch: main plus the fork's own changes (the CustomApp* files, this workflow).
+#
+# Every run: fast-forward main to upstream, merge it into custom, build the Mac launcher and run the fork's tests, push.
+# It stays silent when that works. It opens ONE issue (and mentions the owner, which sends the notification) when
+#   - the merge has conflicts,
+#   - the merge is clean but the fork's code no longer builds or its tests fail against the new upstream,
+#   - the push is refused (see FORK_SYNC_TOKEN below).
+# The issue is updated in place while the problem lasts and closed by the first run that goes through.
+#
+# FORK_SYNC_TOKEN: GitHub refuses a push that adds or changes a file under .github/workflows when it is made with the
+# default GITHUB_TOKEN, and upstream changes its workflows often. Create a fine-grained personal access token for this
+# repository only (Contents: read and write, Workflows: read and write, Issues: read and write) and save it as the
+# repository secret FORK_SYNC_TOKEN. Without it the sync works until upstream touches a workflow, then it opens the issue.
+#
+# A schedule runs only from the default branch, so `custom` must stay the default branch of the fork.
+name: Fork sync
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: fork-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: LNPANDY/NX2Apple
+  MIRROR_BRANCH: main
+  FORK_BRANCH: custom
+  ISSUE_TITLE: 'Fork sync needs attention'
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+jobs:
+  sync:
+    # never in upstream or in somebody else's fork of this fork
+    if: github.repository == 'adrojodev/NX2Apple'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.FORK_BRANCH }}
+          fetch-depth: 0
+          token: ${{ secrets.FORK_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Fetch upstream
+        id: fetch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/$UPSTREAM.git"
+          git fetch --no-tags upstream "$MIRROR_BRANCH"
+          echo "upstream=$(git rev-parse upstream/$MIRROR_BRANCH)" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "upstream/$MIRROR_BRANCH" HEAD; then echo "behind=no" >> "$GITHUB_OUTPUT"
+          else echo "behind=yes" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Merge upstream into the fork's branch
+        id: merge
+        if: steps.fetch.outputs.behind == 'yes'
+        run: |
+          if git merge --no-edit -m "Sync with $UPSTREAM $MIRROR_BRANCH" "upstream/$MIRROR_BRANCH"; then
+            echo "result=clean" >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "The merge of \`$UPSTREAM\` \`$MIRROR_BRANCH\` (${{ steps.fetch.outputs.upstream }}) into \`$FORK_BRANCH\` has conflicts in:"
+              echo
+              git diff --name-only --diff-filter=U | sed 's/^/- `/; s/$/`/'
+            } > "$RUNNER_TEMP/problem.md"
+            git merge --abort
+            echo "result=conflict" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the launcher and run the fork's tests on the merge
+        id: verify
+        if: steps.merge.outputs.result == 'clean'
+        run: |
+          set -o pipefail
+          if swift build --package-path frontend 2>&1 | tail -200 > "$RUNNER_TEMP/verify.log" \
+             && swift test --package-path frontend --filter 'CustomApp|SourceSizeTests' 2>&1 | tail -200 >> "$RUNNER_TEMP/verify.log"; then
+            echo "result=ok" >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "The merge of \`$UPSTREAM\` \`$MIRROR_BRANCH\` (${{ steps.fetch.outputs.upstream }}) into \`$FORK_BRANCH\` is clean, but the fork's code no longer builds or its tests fail:"
+              echo
+              echo '```'
+              grep -E "error|failed|XCTAssert" "$RUNNER_TEMP/verify.log" | cut -c1-400 | head -40
+              echo '```'
+            } > "$RUNNER_TEMP/problem.md"
+            echo "result=broken" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push the mirror and the fork's branch
+        id: push
+        if: steps.fetch.outputs.behind == 'no' || steps.verify.outputs.result == 'ok'
+        run: |
+          # the mirror first: a fast-forward only, never forced
+          if ! git push origin "refs/remotes/upstream/$MIRROR_BRANCH:refs/heads/$MIRROR_BRANCH" 2> "$RUNNER_TEMP/push.log" \
+             || ! git push origin "HEAD:refs/heads/$FORK_BRANCH" 2>> "$RUNNER_TEMP/push.log"; then
+            cat "$RUNNER_TEMP/push.log"
+            {
+              echo "The sync with \`$UPSTREAM\` (${{ steps.fetch.outputs.upstream }}) merged, but GitHub refused the push:"
+              echo
+              echo '```'
+              tail -15 "$RUNNER_TEMP/push.log" | cut -c1-400
+              echo '```'
+              echo
+              echo "When it says \"refusing to allow a GitHub App to create or update workflow\", the repository secret \`FORK_SYNC_TOKEN\` is missing or expired: see the top of \`.github/workflows/fork-sync.yml\`. When \`$MIRROR_BRANCH\` is rejected as not a fast-forward, something was committed to \`$MIRROR_BRANCH\` in the fork: it must stay a plain mirror."
+            } > "$RUNNER_TEMP/problem.md"
+            echo "result=refused" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=ok" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Tell the owner, only when the sync is blocked
+        if: always()
+        env:
+          MERGE: ${{ steps.merge.outputs.result }}
+          VERIFY: ${{ steps.verify.outputs.result }}
+          PUSH: ${{ steps.push.outputs.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number // empty' || true)
+          if [ "$PUSH" = ok ]; then
+            if [ -n "$open" ]; then gh issue close "$open" -R "$GITHUB_REPOSITORY" --comment "Synced again: $RUN_URL" || true; fi
+            exit 0
+          fi
+          if [ ! -f "$RUNNER_TEMP/problem.md" ]; then
+            echo "::error::the sync stopped before it could say why, see the steps above"
+            exit 1
+          fi
+          {
+            echo "@${GITHUB_REPOSITORY_OWNER} the automatic sync with \`$UPSTREAM\` is blocked and waits for you."
+            echo
+            cat "$RUNNER_TEMP/problem.md"
+            echo
+            echo "To fix it on your Mac:"
+            echo
+            echo '```sh'
+            echo "git fetch upstream && git checkout $FORK_BRANCH && git pull"
+            echo "git merge upstream/$MIRROR_BRANCH   # resolve, build, commit"
+            echo "git push origin $FORK_BRANCH"
+            echo '```'
+            echo
+            echo "The next run closes this issue. Run: $RUN_URL"
+          } > "$RUNNER_TEMP/issue.md"
+          if [ -n "$open" ]; then
+            # the same problem, still there: update the text, no second notification
+            gh issue edit "$open" -R "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --assignee "$GITHUB_REPOSITORY_OWNER" --body-file "$RUNNER_TEMP/issue.md"
+          fi
+          echo "::warning::sync blocked (merge=$MERGE verify=$VERIFY push=$PUSH), the issue has the details"

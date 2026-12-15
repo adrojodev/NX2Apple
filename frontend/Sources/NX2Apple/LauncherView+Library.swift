@@ -55,6 +55,7 @@ extension LauncherView {
                                 if abs(height - recentRowHeight) > 0.5 { recentRowHeight = height }
                             }
                             .opacity(dimmed(.thumbnail))
+                        CustomAppsShelf(width: width)   // fork: custom apps (CustomAppsShelf.swift)
                     }.frame(width: width)
                     if editing { Color.clear.frame(width: ArtworkPanel.width + 1) }
                 }
