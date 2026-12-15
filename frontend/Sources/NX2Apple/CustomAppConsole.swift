@@ -14,8 +14,8 @@ extension LiveConsoleDriver {
         guard let game = libraryGame(gameID), game.isCustomGame else { return false }
         guard let path = game.customGamePath, CustomAppEntries.isLaunchable(path) else { return true }
         let library = library, id = game.id
-        CustomAppLauncher.open(CustomAppEntry(id: id, name: game.name, path: path, arguments: game.customGameArguments)) { problem in
-            if problem == nil { library.recordPlayed(id) }
+        CustomAppLauncher.open(CustomAppEntry(id: id, name: game.name, path: path, arguments: game.customGameArguments)) { problem, pid in
+            if problem == nil { library.recordPlayed(id); if let pid { CustomGameSession.didStart(pid: pid) } }
         }
         return true
     }

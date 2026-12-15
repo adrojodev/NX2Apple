@@ -18,6 +18,7 @@ enum ReturnAfterPlay {
         NSApp.unhide(nil)
         NSApp.activate(ignoringOtherApps: true)
         NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+        MainActor.assumeIsolated { ForkSpaceReturn.ensureVisible() }   // fork: back to the launcher's Space (CustomGameSession.swift)
     }
 }
 

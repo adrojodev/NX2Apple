@@ -75,6 +75,7 @@ struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the en
     }
 
     private func pickApps() {
+        guard NSClassFromString("XCTestCase") == nil else { return }   // never a modal panel in the launcher's tests
         let panel = NSOpenPanel()
         panel.title = t(.pickTitle)
         panel.prompt = t(.pickPrompt)
@@ -156,16 +157,16 @@ private struct CustomCardKeyboardActions: SwiftUI.View {
 
 /// Starts an entry: an app bundle through Launch Services, a plain executable as a process of its own.
 enum CustomAppLauncher {
-    /// `done` runs on the main queue with nil, or with what went wrong.
-    static func open(_ entry: CustomAppEntry, done: @escaping @MainActor (String?) -> Void) {
+    /// `done` runs on the main queue with nil and the game's process ID, or with what went wrong.
+    static func open(_ entry: CustomAppEntry, done: @escaping @MainActor (String?, Int32?) -> Void) {
         let url = URL(fileURLWithPath: entry.path)
         if entry.isBundle {
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.arguments = entry.arguments
             configuration.activates = true
-            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
-                let problem = error?.localizedDescription
-                DispatchQueue.main.async { done(problem) }
+            NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
+                let problem = error?.localizedDescription, pid = app?.processIdentifier
+                DispatchQueue.main.async { done(problem, problem == nil ? pid : nil) }
             }
         } else {
             let process = Process()
@@ -175,8 +176,12 @@ enum CustomAppLauncher {
             process.standardInput = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
-            do { try process.run(); DispatchQueue.main.async { done(nil) } }
-            catch { let problem = error.localizedDescription; DispatchQueue.main.async { done(problem) } }
+            process.terminationHandler = { ended in
+                let pid = ended.processIdentifier
+                DispatchQueue.main.async { MainActor.assumeIsolated { CustomGameSession.processEnded(pid: pid) } }
+            }
+            do { try process.run(); let pid = process.processIdentifier; DispatchQueue.main.async { done(nil, pid) } }
+            catch { let problem = error.localizedDescription; DispatchQueue.main.async { done(problem, nil) } }
         }
     }
 }

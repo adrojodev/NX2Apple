@@ -37,6 +37,7 @@ extension LibraryGame {
 
     /// GameLibrary.init calls this for the app's own library (never for a test's or the gallery's, which pass a file).
     nonisolated static func attachSoon(_ library: GameLibrary) {
+        ForkDefaults.register()   // the app's own library is made once, as the app starts (CustomGameSession.swift)
         DispatchQueue.main.async { [weak library] in
             MainActor.assumeIsolated { if let library { attach(library) } }
         }
@@ -124,9 +125,9 @@ extension LauncherView {
             return true
         }
         let library = library, id = game.id
-        CustomAppLauncher.open(CustomAppEntry(id: id, name: name, path: path, arguments: game.customGameArguments)) { problem in
+        CustomAppLauncher.open(CustomAppEntry(id: id, name: name, path: path, arguments: game.customGameArguments)) { problem, pid in
             if let problem { CustomAppPrompts.notice(String(format: CustomAppText.string(.openFailed, code: code), name, problem)) }
-            else { library.recordPlayed(id) }
+            else { library.recordPlayed(id); if let pid { CustomGameSession.didStart(pid: pid) } }
         }
         return true
     }
