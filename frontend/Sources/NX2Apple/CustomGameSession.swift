@@ -23,6 +23,7 @@ enum ForkDefaults {
     /// launcher active on a Space that is not shown, so it is checked a few times and, when its window is elsewhere, asked for the
     /// way the Dock asks: opening the running app switches to the Space of its window, which activating an active app does not.
     static func ensureVisible(delays: [TimeInterval] = [0.35, 0.9, 1.8, 3.0]) {
+        guard NSClassFromString("XCTestCase") == nil else { return }   // a test's process is not an app to reopen
         generation &+= 1
         let current = generation
         for delay in delays {
