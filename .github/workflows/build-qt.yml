@@ -181,11 +181,20 @@ jobs:
           # Build the Windows executable from the exact commit build.sh pins, and bundle Khronos's
           # standalone glslangValidator.exe alongside it so NVN, Vulkan and OpenGL shader builds
           # all work out of the box without a manual Vulkan SDK install.
-          TAG=$(sed -n 's/^TAG=\([^ ]*\).*/\1/p' engine-tree/dm/gfx/tools/spirv_cross_bin/build.sh)
-          COMMIT=$(sed -n 's/^COMMIT=\([^ ]*\).*/\1/p' engine-tree/dm/gfx/tools/spirv_cross_bin/build.sh)
-          git clone --quiet --depth 1 --branch "$TAG" https://github.com/KhronosGroup/SPIRV-Cross.git spirv-cross-src
+          TAG=$(sed -n 's/^TAG=\([^ #]*\).*/\1/p' engine-tree/dm/gfx/tools/spirv_cross_bin/build.sh)
+          COMMIT=$(sed -n 's/^COMMIT=\([^ #]*\).*/\1/p' engine-tree/dm/gfx/tools/spirv_cross_bin/build.sh)
+          [ -n "$COMMIT" ] || { echo "No COMMIT pin in spirv_cross_bin/build.sh" >&2; exit 1; }
+          if [ -n "$TAG" ]; then
+            git clone --quiet --depth 1 --branch "$TAG" https://github.com/KhronosGroup/SPIRV-Cross.git spirv-cross-src
+          else
+            git init --quiet spirv-cross-src
+            git -C spirv-cross-src remote add origin https://github.com/KhronosGroup/SPIRV-Cross.git
+            git -C spirv-cross-src fetch --quiet --depth 1 origin "$COMMIT"
+            git -C spirv-cross-src checkout --quiet --detach "$COMMIT"
+          fi
           got=$(git -C spirv-cross-src rev-parse HEAD)
-          [ "$got" = "$COMMIT" ] || { echo "SPIRV-Cross $TAG is $got, expected $COMMIT" >&2; exit 1; }
+          [ "$got" = "$COMMIT" ] || { echo "SPIRV-Cross ${TAG:-$COMMIT} is $got, expected $COMMIT" >&2; exit 1; }
+          export SOURCE_DATE_EPOCH="$(git -C spirv-cross-src log -1 --format=%ct)" TZ=UTC
           cmake -S spirv-cross-src -B spirv-cross-build -DSPIRV_CROSS_ENABLE_TESTS=OFF -DSPIRV_CROSS_SKIP_INSTALL=ON
           cmake --build spirv-cross-build --config Release --target spirv-cross --parallel
           SPV_EXE=$(find spirv-cross-build -name "spirv-cross.exe" | head -1)
@@ -200,10 +209,76 @@ jobs:
             || curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors "$GLSLANG_URL" -o glslang.zip
           got_sha=$(sha256sum glslang.zip | awk '{print $1}')
           [ "$got_sha" = "$GLSLANG_SHA" ] || { echo "glslang.zip sha256 is $got_sha, expected $GLSLANG_SHA" >&2; exit 1; }
-          unzip -q glslang.zip bin/glslang.exe
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('glslang.zip') as zf:
+              zf.extract('bin/glslang.exe')
+          PY
           cp bin/glslang.exe engine-tree/dm/gfx/tools/spirv_cross_bin/glslangValidator.exe
           engine-tree/dm/gfx/tools/spirv_cross_bin/glslangValidator.exe --version
           rm -rf glslang.zip bin
+
+      - name: Build Windows arm32_xlate for the bundled engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Precompile dm/tools/arm32_xlate.c into engine-tree/dm/tools/arm32_xlate_bin/arm32_xlate.exe
+          # so 32-bit ARM Switch games translate out of the box on Windows with binary stdin and LF fixups.
+          REPO_WIN=$(cygpath -m "$(pwd)")
+          TMP_WIN=$(cygpath -m "$RUNNER_TEMP")
+          mkdir -p "$TMP_WIN/arm32_xlate_src" engine-tree/dm/tools/arm32_xlate_bin
+          cat > "$TMP_WIN/arm32_xlate_src/CMakeLists.txt" <<'CMAKE'
+          cmake_minimum_required(VERSION 3.16)
+          project(arm32_xlate C)
+          set(CMAKE_C_STANDARD 11)
+          set(CMAKE_C_STANDARD_REQUIRED ON)
+          add_executable(arm32_xlate "${ARM32_XLATE_SRC}")
+          target_include_directories(arm32_xlate PRIVATE "${ARM32_HOST_INC}")
+          if(MSVC)
+            target_compile_options(arm32_xlate PRIVATE /utf-8 /D_CRT_SECURE_NO_WARNINGS)
+          endif()
+          CMAKE
+          cmake -S "$TMP_WIN/arm32_xlate_src" -B "$TMP_WIN/arm32_xlate_build" \
+            -DARM32_XLATE_SRC="$REPO_WIN/engine-tree/dm/tools/arm32_xlate.c" \
+            -DARM32_HOST_INC="$REPO_WIN/engine-tree/dm/host"
+          cmake --build "$TMP_WIN/arm32_xlate_build" --config Release --target arm32_xlate --parallel
+          XLATE_EXE=$(find "$TMP_WIN/arm32_xlate_build" -name "arm32_xlate.exe" -print -quit)
+          [ -n "$XLATE_EXE" ] && [ -f "$XLATE_EXE" ]
+          cp "$XLATE_EXE" engine-tree/dm/tools/arm32_xlate_bin/arm32_xlate.exe
+          rm -rf "$TMP_WIN/arm32_xlate_src" "$TMP_WIN/arm32_xlate_build"
+
+          # Smoke-test the binary: no-arg usage exit code and binary stdin with 0x1A and CRLF bytes.
+          python - <<'PY'
+          import struct, subprocess, tempfile
+          from pathlib import Path
+          exe = Path('engine-tree/dm/tools/arm32_xlate_bin/arm32_xlate.exe').resolve()
+          r0 = subprocess.run([str(exe)], capture_output=True, text=True)
+          assert r0.returncode == 1 and 'usage:' in (r0.stderr or ''), f'unexpected no-arg result: rc={r0.returncode}, err={r0.stderr!r}'
+          with tempfile.TemporaryDirectory(prefix='arm32_smoke_') as td:
+              td_p = Path(td)
+              raw_in = td_p / 'in.bin'
+              tr_bin = td_p / 'out.tr.bin'
+              tr_idx = td_p / 'out.tr.idx'
+              # Two ARM NOPs (0xE320F000) so text_size = 8.
+              raw_in.write_bytes(struct.pack('<II', 0xE320F000, 0xE320F000))
+              # One 16-byte Thumb record whose word (MOVW r0, #0xAD1A = 0xE30A0D1A) contains 0x1A, 0x0D, 0x0A bytes
+              # followed by a second valid NOP record (pc=4, kind=0, arg=0, word=0xE320F000) that must NOT be truncated at 0x1A.
+              rec1 = struct.pack('<IIII', 0, 0, 0, 0xE30A0D1A)
+              rec2 = struct.pack('<IIII', 4, 0, 0, 0xE320F000)
+              r1 = subprocess.run(
+                  [str(exe), '--raw', str(raw_in), str(tr_bin), str(tr_idx), '--thumb'],
+                  input=rec1 + rec2,
+                  capture_output=True,
+              )
+              assert r1.returncode == 0, f'arm32_xlate --raw --thumb failed: rc={r1.returncode}, err={r1.stderr!r}'
+              assert tr_bin.is_file() and tr_bin.stat().st_size > 0
+              idx_bytes = tr_idx.read_bytes()
+              assert idx_bytes[:4] == b'AR32', f'bad tr.idx magic: {idx_bytes[:4]!r}'
+              # Check that both Thumb records survived binary stdin (2 * 2 = 4 uint32 pairs after header + dense table).
+              expected_min = 16 + (8 // 4) * 4 + 2 * 8
+              assert len(idx_bytes) == expected_min, f'binary stdin truncated Thumb records: got {len(idx_bytes)} B, expected {expected_min} B'
+          print('arm32_xlate.exe smoke test OK (binary stdin 0x1A/0x0D/0x0A preserved)')
+          PY
 
       - name: Version from the tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -336,7 +411,7 @@ jobs:
           # The engine tree goes inside the app folder, where the launcher finds it at
           # <exe_dir>/engine (and also at <exe_dir>/../engine) and skips the repo/sync route entirely.
           # Refresh .engine-files after Windows tools (nx_extract.exe, dmsh_xlate.dll, spirv-cross.exe,
-          # glslangValidator.exe) were added so bundled pruning keeps them and drops stale upgrade files.
+          # glslangValidator.exe, arm32_xlate.exe) were added so bundled pruning keeps them and drops stale upgrade files.
           python ../../tools/engine.py tree-manifest --out ../../engine-tree
           cp -r ../../engine-tree "NX2Apple/engine"
           NSPB_PACKAGED_BUNDLE_DIR="$PWD/NX2Apple/_internal" \
