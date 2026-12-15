@@ -55,7 +55,6 @@ extension LauncherView {
                                 if abs(height - recentRowHeight) > 0.5 { recentRowHeight = height }
                             }
                             .opacity(dimmed(.thumbnail))
-                        CustomAppsShelf(width: width)   // fork: custom apps (CustomAppsShelf.swift)
                     }.frame(width: width)
                     if editing { Color.clear.frame(width: ArtworkPanel.width + 1) }
                 }
@@ -294,6 +293,7 @@ extension LauncherView {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: LibraryCardLayout.gridSpacing, alignment: .top), count: columns),
                       alignment: .leading, spacing: 18) {
                 if games.isEmpty {
+                    CustomGameCards(width: cardWidth)   // fork: custom games (CustomGameCards.swift)
                     ForEach(0..<(columns * 2), id: \.self) { _ in LibraryCarouselPlaceholder(width: cardWidth) }
                 } else {
                     ForEach(games) { game in
@@ -301,6 +301,7 @@ extension LauncherView {
                         collectionCard(game, width: cardWidth, selected: game.id == heroID, in: games, columns: columns,
                                        choose: { chooseFromAllGames(game) })
                     }
+                    CustomGameCards(width: cardWidth)   // fork: custom games (CustomGameCards.swift)
                 }
             }.padding(.top, 8)
             }

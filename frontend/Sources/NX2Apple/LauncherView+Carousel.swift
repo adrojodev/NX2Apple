@@ -156,6 +156,7 @@ extension LauncherView {
             .id("library.collection.header")
             if games.isEmpty {
                 HStack(alignment: .top, spacing: LibraryCardLayout.gridSpacing) {
+                    CustomGameCards(width: cardWidth)   // fork: custom games (CustomGameCards.swift)
                     ForEach(0..<LibraryCarouselLayout.placeholders(in: width, card: cardWidth), id: \.self) { _ in LibraryCarouselPlaceholder(width: cardWidth) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).clipped()
@@ -167,6 +168,7 @@ extension LauncherView {
                                 let _ = LauncherWork.count(.card)
                                 collectionCard(game, width: cardWidth, selected: game.id == heroID, in: games, columns: nil)
                             }
+                            CustomGameCards(width: cardWidth)   // fork: custom games (CustomGameCards.swift)
                             if hasMoreThanRecent { showAllCard(width: cardWidth) }
                         }
                         // Room for the controller's focus ring and the hover lift: the row clips at its edges, so it gets the room
@@ -242,7 +244,6 @@ extension LauncherView {
                 VStack(alignment: .leading, spacing: 12) {
                     noticeSlot(libraryNotices(hero: nil)).padding(.top, 12)
                     collection(width: size.width)
-                    CustomAppsShelf(width: size.width)   // fork: custom apps (CustomAppsShelf.swift)
                 }
             }
             .onChange(of: padFocus.focused) { id in

@@ -87,7 +87,7 @@ jobs:
         run: |
           set -o pipefail
           if swift build --package-path frontend 2>&1 | tail -200 > "$RUNNER_TEMP/verify.log" \
-             && swift test --package-path frontend --filter 'CustomApp|SourceSizeTests' 2>&1 | tail -200 >> "$RUNNER_TEMP/verify.log"; then
+             && swift test --package-path frontend --filter 'CustomApp|SourceSizeTests|GalleryCoverageTests|ConsoleSessionLiveTests' 2>&1 | tail -200 >> "$RUNNER_TEMP/verify.log"; then
             echo "result=ok" >> "$GITHUB_OUTPUT"
           else
             {

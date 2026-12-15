@@ -42,6 +42,10 @@ import NXCore
         update(id) { $0.arguments = CustomAppEntries.splitArguments(line) }
     }
 
+    package func setPlatform(_ platform: String, for id: UUID) {
+        update(id) { $0.platform = platform.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
     package func markOpened(_ id: UUID) { update(id) { $0.lastOpened = now() } }
 
     /// Copies the picture into the artwork folder, so the entry keeps it when the original moves.

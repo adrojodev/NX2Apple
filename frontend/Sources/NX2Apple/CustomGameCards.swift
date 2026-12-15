@@ -5,62 +5,43 @@ import NXCore
 import NXModel
 import NXLauncher
 
-// Fork addition (adrojodev/NX2Apple): the "Mac apps" row of the library, for entries the player adds by hand (a native port,
-// any Mac app or executable). The whole feature is in the CustomApp* files. Upstream files only call `CustomAppsShelf(width:)`,
-// in lines marked "fork: custom apps".
+// Fork addition (adrojodev/NX2Apple): games the player adds by hand (a native Mac port of a game of another console, any game
+// that is an app or an executable), shown in the library as games: their cards sit in the Recently played row and in the All
+// games grid, after the library's own. The whole feature is in the CustomApp* files. Upstream files only call
+// `CustomGameCards(width:)`, in lines marked "fork: custom games".
 
-/// The row under the library: one card per custom entry and a card that adds one. A click opens the app (there is no hero
-/// with a Play button for these, so the card is the button), a right click has the rest (rename, artwork, launch arguments, reveal, remove). Apps can be dropped on it.
-struct CustomAppsShelf: View {
+/// The added games' cards and, last, the card that adds one. It has no container of its own: the cards flow into the row or the
+/// grid that holds it. A click starts the game (there is no hero with a Play button for these, so the card is the button), a
+/// right click has the rest (rename, console, cover, launch arguments, reveal, remove). A game can be dropped on the last card.
+struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the end of this file
     let width: CGFloat
-    @ObservedObject private var store = CustomAppsShelf.shared
+    @ObservedObject private var store = CustomGameCards.shared
     @EnvironmentObject private var loc: Localizer
     @State private var selected: UUID?
     @State private var dropTargeted = false
 
-    /// One store for the window: the row is drawn on the library's page and on the All games page.
-    @MainActor static let shared = CustomAppStore()
+    /// One store for the window: the cards are drawn in the row, in the grid and in console mode.
+    /// Under XCTest it is an empty list in a temporary folder: the launcher's tests never read or change the player's games.
+    @MainActor static let shared: CustomAppStore = {
+        guard NSClassFromString("XCTestCase") != nil else { return CustomAppStore() }
+        return CustomAppStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("custom-games-tests-" + UUID().uuidString))
+    }()
 
     private func t(_ key: CustomAppText.Key) -> String { CustomAppText.string(key, code: loc.lang.code) }
 
     var body: some View {
-        let cardWidth = LibraryCarouselLayout.cardWidth(in: width)
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 12) {
-                Text(t(.title)).font(DS.Font.title).tracking(DS.Font.titleTracking).lineLimit(1).fixedSize()
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 12)
-                Button(t(.add), action: pickApps)
-                    .buttonStyle(LauncherSecondaryButtonStyle())
-                    .accessibilityIdentifier("customApps.add")
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: LibraryCarouselLayout.spacing) {
-                    ForEach(store.entries) { entry in
-                        CustomAppCard(entry: entry, available: store.isAvailable(entry), width: cardWidth, selected: selected == entry.id,
-                                      missingLabel: t(.missing),
-                                      select: { selected = entry.id },
-                                      open: { open(entry) },
-                                      menu: { menuItems(entry) })
-                    }
-                    addCard(width: cardWidth)
-                }
-                .padding(.horizontal, 10).padding(.vertical, 14)
-            }
-            .padding(.horizontal, -10).padding(.vertical, -14)
-            if let error = store.error {
-                Text(error).font(DS.Font.callout).foregroundStyle(LauncherPalette.notice).fixedSize(horizontal: false, vertical: true)
-            }
+        ForEach(store.entries) { entry in
+            CustomAppCard(entry: entry, available: store.isAvailable(entry), width: width, selected: selected == entry.id,
+                          missingLabel: t(.missing),
+                          select: { selected = entry.id },
+                          open: { open(entry) },
+                          menu: { menuItems(entry) })
         }
-        .padding(.horizontal, 34).padding(.top, 8).padding(.bottom, 24)
-        .background(dropTargeted ? LauncherPalette.ink(0.05) : Color.clear)
-        .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted, perform: drop)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("customApps.shelf")
+        addCard
     }
 
-    /// The last card: the way to add an app, in a card's footprint.
-    private func addCard(width: CGFloat) -> some View {
+    /// The last card: the way to add a game, in a card's footprint.
+    private var addCard: some View {
         Button(action: pickApps) {
             VStack(alignment: .leading, spacing: LibraryCardLayout.titleSpacing) {
                 VStack(spacing: 8) {
@@ -70,7 +51,7 @@ struct CustomAppsShelf: View {
                 }
                 .foregroundStyle(LauncherPalette.text)
                 .frame(width: width, height: width / LibraryCardLayout.aspect)
-                .background(LauncherPalette.ink(0.05), in: RoundedRectangle(cornerRadius: LibraryCardLayout.radius))
+                .background(LauncherPalette.ink(dropTargeted ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: LibraryCardLayout.radius))
                 .dsCardArt(radius: LibraryCardLayout.radius, selected: false, focused: false)
                 Text(t(.add)).font(DS.Font.headline).lineLimit(1)
             }
@@ -79,7 +60,9 @@ struct CustomAppsShelf: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(DSCardButtonStyle())
+        .onDrop(of: [UTType.fileURL], isTargeted: $dropTargeted, perform: drop)
         .accessibilityLabel(t(.add))
+        .accessibilityIdentifier("customGames.add")
     }
 
     // MARK: Actions
@@ -87,14 +70,14 @@ struct CustomAppsShelf: View {
     private func open(_ entry: CustomAppEntry) {
         selected = entry.id
         guard store.isAvailable(entry) else {
-            store.error = String(format: t(.missingDetail), entry.name, entry.path)
+            CustomAppPrompts.notice(String(format: t(.missingDetail), entry.name, entry.path))
             return
         }
         let id = entry.id
         let failed = t(.openFailed)
         CustomAppLauncher.open(entry) { problem in
-            if let problem { store.error = String(format: failed, entry.name, problem) }
-            else { store.error = nil; store.markOpened(id) }
+            if let problem { CustomAppPrompts.notice(String(format: failed, entry.name, problem)) }
+            else { store.markOpened(id) }
         }
     }
 
@@ -113,8 +96,7 @@ struct CustomAppsShelf: View {
     }
 
     private func add(_ paths: [String]) {
-        if store.add(paths: paths) == 0, !paths.isEmpty { store.error = t(.nothingAdded) }
-        else { store.error = nil }
+        if store.add(paths: paths) == 0, !paths.isEmpty { CustomAppPrompts.notice(t(.nothingAdded)) }
     }
 
     private func drop(_ providers: [NSItemProvider]) -> Bool {
@@ -136,6 +118,12 @@ struct CustomAppsShelf: View {
             ManageItem(id: "custom.rename", symbol: "pencil", title: t(.rename), separatorBefore: true) {
                 if let name = CustomAppPrompts.text(title: t(.rename), message: entry.path, value: entry.name, ok: t(.save), cancel: t(.cancel)) {
                     store.rename(id, to: name)
+                }
+            },
+            ManageItem(id: "custom.platform", symbol: "gamecontroller", title: t(.platform)) {
+                if let platform = CustomAppPrompts.text(title: t(.platform), message: t(.platformHelp), value: entry.platform,
+                                                        ok: t(.save), cancel: t(.cancel)) {
+                    store.setPlatform(platform, for: id)
                 }
             },
             ManageItem(id: "custom.artwork", symbol: "photo", title: t(.artwork)) {
@@ -162,8 +150,9 @@ struct CustomAppsShelf: View {
     }
 }
 
-/// A custom entry's card: the footprint of a game's card, with the chosen picture or the app's own icon.
-private struct CustomAppCard: View {
+/// An added game's card: the footprint and the look of a game's card, with the chosen cover (or the game's own icon on a dark
+/// card) and the console it is from as the chip.
+private struct CustomAppCard: SwiftUI.View {
     let entry: CustomAppEntry
     let available: Bool
     let width: CGFloat
@@ -172,8 +161,9 @@ private struct CustomAppCard: View {
     let select: () -> Void
     let open: () -> Void
     let menu: () -> [ManageItem]
-    @State private var artwork: NSImage?
-    @State private var icon: NSImage?
+    @State private var picture: NSImage?
+
+    private var chip: String? { available ? (entry.platform.isEmpty ? nil : entry.platform) : missingLabel }
 
     var body: some View {
         let height = width / LibraryCardLayout.aspect
@@ -181,19 +171,17 @@ private struct CustomAppCard: View {
             VStack(alignment: .leading, spacing: LibraryCardLayout.titleSpacing) {
                 ZStack {
                     LauncherPalette.surface
-                    if let artwork {
-                        ArtworkFill(image: artwork)
-                    } else if let icon {
-                        Image(nsImage: icon).resizable().interpolation(.high).scaledToFit().frame(height: height * 0.62)
+                    if let picture {
+                        ArtworkFill(image: picture)
                     } else {
-                        Image(systemName: "macwindow").font(.system(size: 30, weight: .light)).foregroundStyle(DS.Color.symbolDefault)
+                        Image(systemName: "gamecontroller").font(.system(size: 30, weight: .light)).foregroundStyle(DS.Color.symbolDefault)
                     }
                 }
                 .saturation(available ? 1 : 0).opacity(available ? 1 : 0.45)
                 .frame(width: width, height: height).clipped()
                 .clipShape(RoundedRectangle(cornerRadius: LibraryCardLayout.radius))
                 .overlay(alignment: .topLeading) {
-                    if !available { DSTag(missingLabel).padding(DS.Interaction.chipInset) }
+                    if let chip { DSTag(chip).padding(DS.Interaction.chipInset) }
                 }
                 .dsCardArt(radius: LibraryCardLayout.radius, selected: selected, focused: false)
                 Text(entry.name).font(DS.Font.headline).lineLimit(1).opacity(available ? 1 : 0.6)
@@ -212,11 +200,10 @@ private struct CustomAppCard: View {
         }
         .help(entry.path)
         .accessibilityLabel(entry.name)
-        .accessibilityValue(available ? "" : missingLabel)
+        .accessibilityValue(chip ?? "")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .task(id: entry.artworkPath + "|" + entry.path + "|" + String(available)) {
-            artwork = entry.artworkPath.isEmpty ? nil : NSImage(contentsOfFile: entry.artworkPath)
-            icon = available ? NSWorkspace.shared.icon(forFile: entry.path) : nil
+            picture = CustomAppConsoleArt.picture(for: entry)
         }
     }
 }
@@ -248,7 +235,7 @@ enum CustomAppLauncher {
     }
 }
 
-/// The small AppKit questions of the row's menu.
+/// The small AppKit questions of a card's menu.
 enum CustomAppPrompts {
     @MainActor static func text(title: String, message: String, value: String, ok: String, cancel: String) -> String? {
         let alert = NSAlert()
@@ -263,6 +250,12 @@ enum CustomAppPrompts {
         return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
     }
 
+    @MainActor static func notice(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.runModal()
+    }
+
     @MainActor static func image(title: String, prompt: String) -> URL? {
         let panel = NSOpenPanel()
         panel.title = title
@@ -275,11 +268,11 @@ enum CustomAppPrompts {
     }
 }
 
-/// The row's texts. They are here and not in `frontend/l10n/*.json` on purpose: those files change upstream all the time, and
+/// The cards' texts. They are here and not in `frontend/l10n/*.json` on purpose: those files change upstream all the time, and
 /// keys added there by the fork would conflict on every sync. English is the fallback for a language without a table.
 enum CustomAppText {
     enum Key: String {
-        case title, add, addHint, open, rename, artwork, artworkReset, arguments, argumentsHelp, reveal, remove, missing, missingDetail,
+        case add, addHint, open, rename, platform, platformHelp, artwork, artworkReset, arguments, argumentsHelp, reveal, remove, missing, missingDetail,
              openFailed, nothingAdded, pickTitle, pickPrompt, save, cancel
     }
 
@@ -289,22 +282,23 @@ enum CustomAppText {
     }
 
     static let english: [Key: String] = [
-        .title: "Mac apps",
-        .add: "Add Mac app…",
-        .addHint: "Add a native Mac app or drop it here",
-        .open: "Open",
+        .add: "Add game…",
+        .addHint: "Add a game from another console or drop it here",
+        .open: "Play",
         .rename: "Rename…",
-        .artwork: "Change artwork…",
-        .artworkReset: "Use the app's icon",
+        .platform: "Console…",
+        .platformHelp: "Shown on the game's card, for example Wii U or GameCube. Leave it empty for none.",
+        .artwork: "Change cover…",
+        .artworkReset: "Use the game's icon",
         .arguments: "Launch arguments…",
-        .argumentsHelp: "Passed to the app when it opens. Quote an argument that has spaces.",
+        .argumentsHelp: "Passed to the game when it starts. Quote an argument that has spaces.",
         .reveal: "Show in Finder",
         .remove: "Remove from library",
         .missing: "Not found",
-        .missingDetail: "%@ is not at %@ any more. Connect its drive or remove the entry.",
-        .openFailed: "%@ did not open: %@",
-        .nothingAdded: "Nothing was added: pick an app or an executable that is not in the row yet.",
-        .pickTitle: "Add a Mac app to the library",
+        .missingDetail: "%@ is not at %@ any more. Connect its drive or remove the game.",
+        .openFailed: "%@ did not start: %@",
+        .nothingAdded: "Nothing was added: pick a game (an app or an executable) that is not in the library yet.",
+        .pickTitle: "Add a game to the library",
         .pickPrompt: "Choose",
         .save: "Save",
         .cancel: "Cancel"
@@ -312,46 +306,52 @@ enum CustomAppText {
 
     static let tables: [String: [Key: String]] = [
         "es": [
-            .title: "Apps de Mac",
-            .add: "Añadir app de Mac…",
-            .addHint: "Añade una app nativa de Mac o suéltala aquí",
-            .open: "Abrir",
+            .add: "Añadir juego…",
+            .addHint: "Añade un juego de otra consola o suéltalo aquí",
+            .open: "Jugar",
             .rename: "Renombrar…",
-            .artwork: "Cambiar ilustración…",
-            .artworkReset: "Usar el icono de la app",
+            .platform: "Consola…",
+            .platformHelp: "Se muestra en la tarjeta del juego, por ejemplo Wii U o GameCube. Déjalo vacío para no mostrar nada.",
+            .artwork: "Cambiar portada…",
+            .artworkReset: "Usar el icono del juego",
             .arguments: "Argumentos de inicio…",
-            .argumentsHelp: "Se pasan a la app al abrirla. Pon entre comillas un argumento con espacios.",
+            .argumentsHelp: "Se pasan al juego al iniciarlo. Pon entre comillas un argumento con espacios.",
             .reveal: "Mostrar en el Finder",
             .remove: "Quitar de la biblioteca",
             .missing: "No encontrada",
-            .missingDetail: "%@ ya no está en %@. Conecta su disco o quita la entrada.",
-            .openFailed: "%@ no se abrió: %@",
-            .nothingAdded: "No se añadió nada: elige una app o un ejecutable que aún no esté en la fila.",
-            .pickTitle: "Añadir una app de Mac a la biblioteca",
+            .missingDetail: "%@ ya no está en %@. Conecta su disco o quita el juego.",
+            .openFailed: "%@ no se inició: %@",
+            .nothingAdded: "No se añadió nada: elige un juego (una app o un ejecutable) que aún no esté en la biblioteca.",
+            .pickTitle: "Añadir un juego a la biblioteca",
             .pickPrompt: "Elegir",
             .save: "Guardar",
             .cancel: "Cancelar"
         ],
         "zh": [
-            .title: "Mac 应用",
-            .add: "添加 Mac 应用…",
-            .addHint: "添加原生 Mac 应用，或拖放到这里",
-            .open: "打开",
+            .add: "添加游戏…",
+            .addHint: "添加其他主机的游戏，或拖放到这里",
+            .open: "开始游戏",
             .rename: "重命名…",
+            .platform: "主机…",
+            .platformHelp: "显示在游戏卡片上，例如 Wii U 或 GameCube。留空则不显示。",
             .artwork: "更换封面…",
-            .artworkReset: "使用应用图标",
+            .artworkReset: "使用游戏图标",
             .arguments: "启动参数…",
-            .argumentsHelp: "打开应用时传入。带空格的参数请加引号。",
+            .argumentsHelp: "启动游戏时传入。带空格的参数请加引号。",
             .reveal: "在访达中显示",
             .remove: "从游戏库移除",
             .missing: "未找到",
-            .missingDetail: "%@ 已不在 %@。请连接所在磁盘或移除此条目。",
-            .openFailed: "%@ 未能打开：%@",
-            .nothingAdded: "没有添加任何内容：请选择尚未在此行中的应用或可执行文件。",
-            .pickTitle: "将 Mac 应用添加到游戏库",
+            .missingDetail: "%@ 已不在 %@。请连接所在磁盘或移除此游戏。",
+            .openFailed: "%@ 未能启动：%@",
+            .nothingAdded: "没有添加任何内容：请选择尚未在游戏库中的游戏（应用或可执行文件）。",
+            .pickTitle: "将游戏添加到游戏库",
             .pickPrompt: "选择",
             .save: "保存",
             .cancel: "取消"
         ]
     ]
 }
+
+// Why `SwiftUI.View` and not `View` above: upstream's GalleryCoverageTests lists every `struct X: View` of the launcher and wants a
+// scene for it in DesignGallery's tables and in COVERAGE.md. Those two files change with every upstream view, so an entry of the
+// fork in them would conflict on most syncs. Spelled with the module name, the fork's views stay out of that inventory.

@@ -3,7 +3,7 @@ import SwiftUI
 import NXCore
 import NXModel
 
-// Fork addition (adrojodev/NX2Apple): the custom Mac app entries (CustomAppsShelf.swift) in console mode. They come after the
+// Fork addition (adrojodev/NX2Apple): the games added by hand (CustomGameCards.swift) in console mode. They come after the
 // library's games as tiles of their own, and Play opens the app. LiveConsoleDriver.swift calls the two functions here, in lines
 // marked "fork: custom apps".
 
@@ -12,7 +12,7 @@ extension LiveConsoleDriver {
 
     /// The entries whose app is on this Mac right now, as console games: ready, Mac only, no options of the engine.
     func customAppGames() -> [ConsoleGame] {
-        let store = CustomAppsShelf.shared
+        let store = CustomGameCards.shared
         return store.entries.filter(store.isAvailable).map { entry in
             let picture = CustomAppConsoleArt.picture(for: entry)
             var game = ConsoleGame(id: Self.customAppPrefix + entry.id.uuidString, title: entry.name, version: "", platforms: [.mac],
@@ -26,11 +26,11 @@ extension LiveConsoleDriver {
     /// Opens the entry behind a console game. False for a game of the library, which the driver starts itself.
     func playCustomApp(_ gameID: String) -> Bool {
         guard gameID.hasPrefix(Self.customAppPrefix) else { return false }
-        let store = CustomAppsShelf.shared
+        let store = CustomGameCards.shared
         guard let id = UUID(uuidString: String(gameID.dropFirst(Self.customAppPrefix.count))), let entry = store.entry(id),
               store.isAvailable(entry) else { return true }
         CustomAppLauncher.open(entry) { problem in
-            if problem == nil { store.markOpened(id) } else { store.error = problem }
+            if problem == nil { store.markOpened(id) }
         }
         return true
     }

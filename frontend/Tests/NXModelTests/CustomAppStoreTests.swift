@@ -35,10 +35,12 @@ import XCTest
         store.rename(id, to: "  The Wind Waker ")
         store.setArguments("--fullscreen \"a b\"", for: id)
         store.markOpened(id)
+        store.setPlatform(" Wii U ", for: id)
         let saved = try XCTUnwrap(CustomAppStore(directory: directory).entry(id))
         XCTAssertEqual(saved.name, "The Wind Waker")
         XCTAssertEqual(saved.arguments, ["--fullscreen", "a b"])
         XCTAssertEqual(saved.lastOpened, now)
+        XCTAssertEqual(saved.platform, "Wii U")
         store.rename(id, to: "   ")
         XCTAssertEqual(store.entry(id)?.name, "Port", "an empty name goes back to the app's own")
     }

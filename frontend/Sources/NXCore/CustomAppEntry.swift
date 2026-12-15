@@ -1,7 +1,7 @@
 import Foundation
 
-// Fork addition (adrojodev/NX2Apple): custom library entries for native Mac apps, such as a native port of a game that
-// does not come from a Switch package. Everything of the feature lives in files named CustomApp*, so a sync with
+// Fork addition (adrojodev/NX2Apple): custom library entries for games that do not come from a Switch package, such as a
+// native Mac port of a game of another console. The library shows them as games, beside the ones it built. Everything of the feature lives in files named CustomApp*, so a sync with
 // LNPANDY/NX2Apple touches almost nothing of it. The hooks in upstream files are single lines marked "fork: custom apps".
 
 /// One entry the player added by hand: an app bundle or an executable on this Mac, with the name and artwork they chose.
@@ -15,14 +15,18 @@ package struct CustomAppEntry: Codable, Identifiable, Equatable {
     /// A picture in the entries' artwork folder, "" for the app's own icon.
     package var artworkPath: String
     package var lastOpened: Date?
+    /// The console the game is from ("Wii U", "GameCube"), shown on its card. "" for none.
+    package var platform: String
 
-    package init(id: UUID = UUID(), name: String, path: String, arguments: [String] = [], artworkPath: String = "", lastOpened: Date? = nil) {
+    package init(id: UUID = UUID(), name: String, path: String, arguments: [String] = [], artworkPath: String = "", lastOpened: Date? = nil,
+                 platform: String = "") {
         self.id = id
         self.name = name
         self.path = path
         self.arguments = arguments
         self.artworkPath = artworkPath
         self.lastOpened = lastOpened
+        self.platform = platform
     }
 
     package init(from decoder: Decoder) throws {
@@ -33,6 +37,7 @@ package struct CustomAppEntry: Codable, Identifiable, Equatable {
         arguments = try c.decodeIfPresent([String].self, forKey: .arguments) ?? []
         artworkPath = try c.decodeIfPresent(String.self, forKey: .artworkPath) ?? ""
         lastOpened = try c.decodeIfPresent(Date.self, forKey: .lastOpened)
+        platform = try c.decodeIfPresent(String.self, forKey: .platform) ?? ""
     }
 
     package var isBundle: Bool { path.lowercased().hasSuffix(".app") }
