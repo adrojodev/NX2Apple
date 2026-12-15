@@ -174,6 +174,7 @@ import NXModel
         let heroes = Dictionary(state.games.compactMap { g in g.hero.map { (g.id, ($0, g.heroFocus)) } }) { a, _ in a }   // kept across a refresh: no flash
         let shown = LibraryFilter.load() == .built ? library.games.filter(LibraryFilter.built.includes) : library.games   // the desktop's filter
         let games = ConsoleGame.readyFirst(shown.map { var g = consoleGame($0); (g.hero, g.heroFocus) = heroes[g.id].map { ($0.0, $0.1) } ?? (nil, .center); return g })
+            + customAppGames()   // fork: custom apps (CustomAppConsole.swift)
         state.games = games
         refreshPages(shown)   // all games' order, the search's results (LiveConsoleDriver+Pages.swift)
         state.focusedGameID = games.contains { $0.id == focus } ? focus : (library.selected.map { $0.id.uuidString }.flatMap { id in games.contains { $0.id == id } ? id : nil } ?? games.first?.id)
@@ -258,6 +259,7 @@ import NXModel
     func focus(_ gameID: String) { state.focus(gameID); loadHero() }
 
     func play(_ gameID: String) {
+        if playCustomApp(gameID) { return }   // fork: custom apps (CustomAppConsole.swift)
         if state.pausedGameID == gameID { resume(gameID); return }   // the paused game plays on where it was (#952)
         guard state.startingGameID == nil else { return }
         state.play(gameID)

@@ -9,8 +9,8 @@ import NXLauncher
 // any Mac app or executable). The whole feature is in the CustomApp* files. Upstream files only call `CustomAppsShelf(width:)`,
 // in lines marked "fork: custom apps".
 
-/// The row under the library: one card per custom entry and a card that adds one. A click selects, a double click or Return
-/// opens the app, a right click has the rest (rename, artwork, launch arguments, reveal, remove). Apps can be dropped on it.
+/// The row under the library: one card per custom entry and a card that adds one. A click opens the app (there is no hero
+/// with a Play button for these, so the card is the button), a right click has the rest (rename, artwork, launch arguments, reveal, remove). Apps can be dropped on it.
 struct CustomAppsShelf: View {
     let width: CGFloat
     @ObservedObject private var store = CustomAppsShelf.shared
@@ -177,7 +177,7 @@ private struct CustomAppCard: View {
 
     var body: some View {
         let height = width / LibraryCardLayout.aspect
-        Button(action: select) {
+        Button(action: open) {
             VStack(alignment: .leading, spacing: LibraryCardLayout.titleSpacing) {
                 ZStack {
                     LauncherPalette.surface
@@ -203,7 +203,6 @@ private struct CustomAppCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(DSCardButtonStyle())
-        .simultaneousGesture(TapGesture(count: 2).onEnded { open() })
         .contextMenu {
             ForEach(menu()) { item in
                 if item.separatorBefore { Divider() }
@@ -215,7 +214,6 @@ private struct CustomAppCard: View {
         .accessibilityLabel(entry.name)
         .accessibilityValue(available ? "" : missingLabel)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityAction(named: Text(verbatim: "Open")) { open() }
         .task(id: entry.artworkPath + "|" + entry.path + "|" + String(available)) {
             artwork = entry.artworkPath.isEmpty ? nil : NSImage(contentsOfFile: entry.artworkPath)
             icon = available ? NSWorkspace.shared.icon(forFile: entry.path) : nil
