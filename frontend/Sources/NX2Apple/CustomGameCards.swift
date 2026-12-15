@@ -27,6 +27,9 @@ struct CustomGameCards: SwiftUI.View {   // SwiftUI.View, see the note at the en
         return CustomAppStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("custom-games-tests-" + UUID().uuidString))
     }()
 
+    /// The Recently played row of an empty library shows these cards (at least the one that adds a game) and no placeholders.
+    static let fillsEmptyRow = true
+
     private func t(_ key: CustomAppText.Key) -> String { CustomAppText.string(key, code: loc.lang.code) }
 
     var body: some View {

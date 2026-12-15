@@ -37,13 +37,13 @@ env:
   MIRROR_BRANCH: main
   FORK_BRANCH: custom
   ISSUE_TITLE: 'Fork sync needs attention'
-  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
   sync:
     # never in upstream or in somebody else's fork of this fork
     if: github.repository == 'adrojodev/NX2Apple'
-    runs-on: xcode-27
+    # a standard GitHub-hosted Mac: upstream's xcode-27 image is not offered to a personal fork (a run on it stays queued)
+    runs-on: macos-latest
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ secrets.FORK_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
@@ -85,6 +85,9 @@ jobs:
         id: verify
         if: steps.merge.outputs.result == 'clean'
         run: |
+          newest=$(ls -d /Applications/Xcode_*.app 2> /dev/null | sort -V | tail -1)   # the newest Xcode the runner has
+          if [ -n "$newest" ]; then export DEVELOPER_DIR="$newest/Contents/Developer"; fi
+          swift --version
           set -o pipefail
           if swift build --package-path frontend 2>&1 | tail -200 > "$RUNNER_TEMP/verify.log" \
              && swift test --package-path frontend --filter 'CustomApp|SourceSizeTests|GalleryCoverageTests|ConsoleSessionLiveTests' 2>&1 | tail -200 >> "$RUNNER_TEMP/verify.log"; then

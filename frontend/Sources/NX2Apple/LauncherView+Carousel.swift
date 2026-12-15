@@ -154,9 +154,8 @@ extension LauncherView {
                 }
             }
             .id("library.collection.header")
-            if games.isEmpty {
+            if games.isEmpty && !CustomGameCards.fillsEmptyRow {   // fork: custom games (the row always has the Add game card)
                 HStack(alignment: .top, spacing: LibraryCardLayout.gridSpacing) {
-                    CustomGameCards(width: cardWidth)   // fork: custom games (CustomGameCards.swift)
                     ForEach(0..<LibraryCarouselLayout.placeholders(in: width, card: cardWidth), id: \.self) { _ in LibraryCarouselPlaceholder(width: cardWidth) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).clipped()
