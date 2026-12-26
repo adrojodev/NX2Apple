@@ -40,7 +40,7 @@ https://github.com/user-attachments/assets/2b431fe0-94ed-4692-81a7-f4023a65a3b0
 - **零 JIT iOS 金手指、局内内存修改器与内置虚拟 Amiibo 库**：Mac、Windows 与 iOS 三端支持在线抓取公开金手指库、ARM64 旁路安全体检、约 10 秒 `--cheat-dir` 跳板快烘以及 iOS 局内实时内存搜索修改器（`u8` 至 `f32`）。Mac 与 Windows 内置虚拟 Amiibo 管理器，自动生成并同步 540 字节 NTAG215 `.bin` 卡片，支持 iOS 与 Mac 局内免弹窗一键刷卡
 - **多用户账号体系、跨端云存档与 3DS 风格活动日志**：Mac 与 iOS 双端集成多玩家切换（`DM_USER`）与按用户隔离的 `save_user<N>.dmsync` 云存档同步，支持 JKSV / Checkpoint 智能导入导出及跨端 3DS 风格游玩时长日历
 - **30→60 帧补帧、局域网联机、HDR 截图与瘦身热加载壳**：新增 MetalFX 光流补帧（`DM_FRAMEGEN`）、LDN 局域网联机（`DM_NETWORK`）、GPU BC 转 ASTC、竖框全面屏（`portrait-full`，越过灵动岛）与拉伸模式（`Stretch`）、iOS 局内 HDR 截图直存相册、`DmGame.framework` 热加载与 `.p12` 本机签名、导出共享壳自定义 Bundle ID，全面支持 **10 种界面语言**
-- **zstd 种子压缩、队列原地编辑与 645 款游戏配置（含 51 款 Switch 2）**：构建种子采用 zstd 流式压缩节省约 90% 空间且快刷自动保留 DLC，配套 Mac 队列原地编辑、Windows 多游戏批量构建队列（`BuildQueue`）与 2 GiB 动态模拟堆，目前已收录 **645 款游戏配置**，含 **51 款 Switch 2 游戏**（无需 `prod.keys`）
+- **zstd 种子压缩、队列原地编辑与 754 款游戏配置（含 82 款 Switch 2）**：构建种子采用 zstd 流式压缩节省约 90% 空间且快刷自动保留 DLC，配套 Mac 队列原地编辑、Windows 多游戏批量构建队列（`BuildQueue`）与 2 GiB 动态模拟堆，目前已收录 **754 款游戏配置**，含 **82 款 Switch 2 游戏**（无需 `prod.keys`）
 
 所有版本见[更新日志](CHANGELOG.zh-CN.md)。
 
@@ -120,11 +120,11 @@ App 需要 iOS 或 iPadOS 26 或更新。封面是 Mac 启动器为你自己的�
 
 **在 Mac 上**，构建好的游戏带着封面出现在游戏库里，点 **Play** 启动。**启动选项**（按游戏保存，重新
 构建后仍然保留）可设置帧率、主机模式（底座或掌机）、渲染缩放和超分辨率、游戏语言、操控等，每项的
-作用见 [docs/settings.md](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/settings.md)（英文）。手柄既能操作游戏，也能操作启动器。
+作用见 [docs/settings.md](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/settings.md)（英文）。手柄既能操作游戏，也能操作启动器。
 
 **在 iPhone 上**，App 在游戏开始前显示同样的设置，点 **Play** 即可。触屏操控有 2D 和 3D 两种布局
 （点顶部中央的按钮切换），连接手柄（Xbox、PlayStation、Switch Pro、MFi）后触屏控件会隐藏。
-触屏、震动和体感见 [docs/playing.md](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/playing.md)（英文）。新场景第一次出现时短促卡顿是正常的：
+触屏、震动和体感见 [docs/playing.md](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/playing.md)（英文）。新场景第一次出现时短促卡顿是正常的：
 App 会为它编译一次图形并记住。游戏数据（`romfs.img`）可以放在外置硬盘上，用「文件」App 选取。
 
 **游戏语言。** 默认英文。Mac 上用启动选项里的「游戏语言」一行（`1.5` 新增波兰语与泰语选项）。面板里没有的设置，可以写一个
@@ -151,7 +151,7 @@ iPhone 上在「文件」App 里该 App 名字下：`save/` 和 `log.txt`（上�
 
 ## 游戏
 
-共有 645 个游戏 profile。部分游戏上游报告 iPhone 可玩，其余的 profile 还没在手机上试过。其中几款：
+共有 754 个游戏 profile。部分游戏上游报告 iPhone 可玩，其余的 profile 还没在手机上试过。其中几款：
 
 | 游戏 | 运行于 | 状态 |
 |---|---|---|
@@ -170,7 +170,7 @@ iPhone 上在「文件」App 里该 App 名字下：`save/` 和 `log.txt`（上�
 ## 限制
 
 - **只支持有 profile 的游戏。** 列表之外的游戏需要单独的 bring-up 工作，起点是
-  [docs/agents](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/agents/README.md)（上游为其他 Switch 游戏写的指南，英文）。
+  [docs/agents](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/agents/README.md)（上游为其他 Switch 游戏写的指南，英文）。
 - **大体积游戏在 iPhone 上会碰到内存上限。** 没有 Increased Memory Limit entitlement 时 iOS 只给 App
   约 3.4 GB，不够《王国之泪》用。App 请求了它，AltStore Classic 2.2+、Impactor 和 Xcode + Personal Team
   会保留，SideStore 配合免费 Apple ID 需要对 App ID 做一次性修复，Sideloadly 会丢掉它
@@ -189,7 +189,7 @@ iPhone 上在「文件」App 里该 App 名字下：`save/` 和 `log.txt`（上�
   `python3 tools/engine.py sync` 把它构建到 `engine/`。见 [patches/README.md](patches/README.md)。
   `python3 tools/engine.py status` 列出带着的全部补丁。每天一次的任务移动固定提交并开 pull request，
   某个补丁对不上时开一个点名该补丁的 issue。本页指向引擎文档的链接都指向 nxnative 的固定提交。
-- **其他 Switch 游戏：** [docs/agents](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/docs/agents/README.md)（解包、二进制调查、bring-up）。
+- **其他 Switch 游戏：** [docs/agents](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/docs/agents/README.md)（解包、二进制调查、bring-up）。
 - **版本历史：** [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 
 ## 致谢
@@ -213,7 +213,7 @@ iPhone 上在「文件」App 里该 App 名字下：`save/` 和 `log.txt`（上�
 - **[SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)** —— SPIR-V 转 Metal Shading Language。
 - **yuzu**、**deko3d**、**libvpx**、**stb_vorbis**、**libdeflate** —— 各自贡献见上游致谢列表。
 
-`dm/third_party` 里随附了其他项目及其许可证（[列表](https://github.com/seedds/nxnative/blob/4a226034aec17df6577aa6a1b7dd2e41eddb97aa/dm/third_party/README.md)）。
+`dm/third_party` 里随附了其他项目及其许可证（[列表](https://github.com/seedds/nxnative/blob/60ee926e97d1235c7730b464ffe8844b1cf55c8a/dm/third_party/README.md)）。
 
 ## 法律
 

@@ -627,18 +627,19 @@ static UIView *shell_find_stretch_target(UIView *root) {
     return game;
 }
 static CGAffineTransform shell_picture_stretch_transform(CGSize targetBounds, CGPoint targetCenter, CGSize containerSize,
-                                                         BOOL stretchEnabled, BOOL customViewport,
-                                                         const char *screenAspect) {
+                                                         BOOL stretchEnabled, BOOL customViewport) {
     dm_stretch_scale_t sc = dm_shell_picture_stretch_scale(
         (dm_stretch_size_t){ targetBounds.width, targetBounds.height },
         (dm_stretch_point_t){ targetCenter.x, targetCenter.y },
         (dm_stretch_size_t){ containerSize.width, containerSize.height },
         stretchEnabled ? true : false,
-        customViewport ? true : false,
-        screenAspect
+        customViewport ? true : false
     );
     if (fabs(sc.sx - 1.0) < 0.005 && fabs(sc.sy - 1.0) < 0.005) return CGAffineTransformIdentity;
-    return CGAffineTransformMakeScale((CGFloat)sc.sx, (CGFloat)sc.sy);
+    // Align the scaled view to the exact container center so floor() in dm_aspect_fit never leaves a 1 pt edge gap.
+    CGFloat tx = containerSize.width * 0.5 - targetCenter.x;
+    CGFloat ty = containerSize.height * 0.5 - targetCenter.y;
+    return CGAffineTransformMake((CGFloat)sc.sx, 0, 0, (CGFloat)sc.sy, tx, ty);
 }
 static NSTimer *g_stretch_timer;
 static __weak UIView *g_stretch_target;
@@ -687,11 +688,10 @@ static void shell_apply_picture_stretch(UIWindow *window) {
     }
     const char *fit = getenv("DM_PICTURE_FIT");
     const char *custom = getenv("DM_VIEWPORT_CUSTOM");
-    const char *screenAspect = getenv("DM_SCREEN_ASPECT");
     BOOL stretchOn = (fit && strcmp(fit, "stretch") == 0);
     BOOL customOn = (custom && atoi(custom) != 0);
     CGSize tb = target.bounds.size;
-    CGAffineTransform want = shell_picture_stretch_transform(tb, target.center, cs, stretchOn, customOn, screenAspect);
+    CGAffineTransform want = shell_picture_stretch_transform(tb, target.center, cs, stretchOn, customOn);
     if (!CGAffineTransformEqualToTransform(target.transform, want)) {
         target.transform = want;
         g_stretch_target = CGAffineTransformIsIdentity(want) ? nil : target;
@@ -715,6 +715,17 @@ static void shell_arm_picture_stretch(UIWindow *window) {
         shell_apply_picture_stretch(w);
     }];
     shell_apply_picture_stretch(window);
+}
+
+__attribute__((used, visibility("default")))
+void dm_shell_refresh_picture_stretch(void) {
+    dispatch_block_t work = ^{
+        if (!g_boot_ok) return;
+        UIWindow *window = shell_key_window();
+        if (window) shell_apply_picture_stretch(window);
+    };
+    if ([NSThread isMainThread]) work();
+    else dispatch_async(dispatch_get_main_queue(), work);
 }
 
 void dm_shell_present_game(void) {

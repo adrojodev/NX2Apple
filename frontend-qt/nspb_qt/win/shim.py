@@ -110,6 +110,31 @@ if os.name == 'nt' and not os.environ.get('NSPB_SHIM_OFF'):
 
         _signal.signal = _win_signal
 
+    # Upstream macOS helpers (dmsh_mtlcache.py at import time, pack_ipa.py:clone) call
+    # ctypes.CDLL(None, use_errno=True) to look up APFS clonefile symbols. On Windows
+    # CPython raises TypeError on name=None. Return an empty stand-in so getattr(..., None)
+    # returns None and direct lookups raise AttributeError into the non-APFS fallback.
+    def _install_cdll_none_stub():
+        import ctypes as _ctypes
+        if getattr(_ctypes.CDLL, '_nspb_none_safe', False):
+            return
+        _orig_cdll = _ctypes.CDLL
+
+        class _NullCDLL:
+            pass
+
+        class _WinCDLL(_orig_cdll):
+            _nspb_none_safe = True
+
+            def __new__(cls, name, *args, **kwargs):
+                if name is None:
+                    return _NullCDLL()
+                return super().__new__(cls)
+
+        _ctypes.CDLL = _WinCDLL
+
+    _install_cdll_none_stub()
+
     def _win_execve(path, argv, env):
         r = subprocess.run([os.fspath(path)] + [os.fspath(a) for a in list(argv)[1:]], env=env)
         os._exit(r.returncode)
@@ -643,8 +668,21 @@ if os.name == 'nt' and not os.environ.get('NSPB_SHIM_OFF'):
         mod.compile = _win_ios_compile
 
     def _split_dm_games_dir(raw):
+        import json as _json
+        s = str(raw or '')
+        if not s:
+            return []
+        if s.startswith('['):
+            try:
+                items = _json.loads(s)
+            except ValueError:
+                items = None
+            if isinstance(items, list) and all(isinstance(p, str) for p in items):
+                return [p for p in items if p]
+        if (';' in s or ':' in s) and os.path.isdir(s):
+            return [s]
         out = []
-        for semi in str(raw or '').split(';'):
+        for semi in s.split(';'):
             parts = semi.split(':')
             i = 0
             while i < len(parts):
@@ -670,7 +708,11 @@ if os.name == 'nt' and not os.environ.get('NSPB_SHIM_OFF'):
         mod._nspb_patched = True
         from pathlib import Path as _FallbackPath
         _Path = getattr(mod, 'Path', _FallbackPath)
-        mod.extra_dirs = lambda: [_Path(p) for p in _split_dm_games_dir(os.environ.get('DM_GAMES_DIR', ''))]
+        mod.extra_dirs = lambda env=None: [
+            _Path(p) for p in _split_dm_games_dir((os.environ if env is None else env).get('DM_GAMES_DIR', ''))
+        ]
+        if hasattr(mod, 'parse_games_dir'):
+            mod.parse_games_dir = lambda value: [_Path(p) for p in _split_dm_games_dir(value)]
         if hasattr(mod, 'find_dir'):
             _orig_find_dir = mod.find_dir
 
