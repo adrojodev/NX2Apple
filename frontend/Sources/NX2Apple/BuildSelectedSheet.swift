@@ -202,11 +202,12 @@ struct BuildSelectedSheet: View {
     /// Resolves the actual engine tag a row will build with when a specialized game-tuned engine is selected.
     static func rowEngineTag(for titleID: String, selectedTarget: String, activeUpstream: EngineUpstreamKind, isNUP: Bool = false, supportsGenericNUP: Bool = false) -> EngineUpstreamKind? {
         guard activeUpstream.group == .gameTuned else { return nil }
+        if activeUpstream.isRetired { return .nxnative }
         let buildsMac = selectedTarget == BuildTarget.mac || selectedTarget == "both"
         if activeUpstream == .macNativeGames {
             guard MacNativeGamesBuilder.featureEnabled else { return nil }
             let allowed = MacNativeGamesBuilder.supportsTitleID(titleID)
-                && (!isNUP || supportsGenericNUP || MacNativeGamesBuilder.nupSupportedTitleIDs.contains(MacNativeGamesBuilder.normalizedHex16(titleID) ?? ""))
+                && (!isNUP || supportsGenericNUP || MacNativeGamesBuilder.nupSupportedTitleIDs.contains(MacNativeGamesBuilder.canonicalTitleID(titleID) ?? ""))
             return (buildsMac && allowed) ? .macNativeGames : .nxnative
         }
         if activeUpstream.buildsMacOnly {
@@ -220,7 +221,7 @@ struct BuildSelectedSheet: View {
         guard activeUpstream.group == .general else { return [] }
         return EngineUpstream.tunedEngines(forTitleID: titleID, macNativeGamesEnabled: MacNativeGamesBuilder.featureEnabled).filter { kind in
             guard kind == .macNativeGames, isNUP, !supportsGenericNUP else { return true }
-            return MacNativeGamesBuilder.nupSupportedTitleIDs.contains(MacNativeGamesBuilder.normalizedHex16(titleID) ?? "")
+            return MacNativeGamesBuilder.nupSupportedTitleIDs.contains(MacNativeGamesBuilder.canonicalTitleID(titleID) ?? "")
         }
     }
 

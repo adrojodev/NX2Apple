@@ -225,12 +225,18 @@ final class LauncherGamepad: ObservableObject {
 
     // Every GC callback follows the visible view, even when an older root view handles a hotplug notification last.
     static func attach(_ pad: GCController, id: String, isJoyCon: Bool) {
+        let category = pad.productCategory
+        let vendorName = pad.vendorName
         pad.physicalInputProfile.valueDidChangeHandler = { profile, _ in
-            Self.inputOwner?.read(profile, controller: id, isJoyCon: isJoyCon)
+            Self.inputOwner?.read(profile, controller: id, isJoyCon: isJoyCon, productCategory: category, vendorName: vendorName)
         }
     }
 
-    private func read(_ pad: GCPhysicalInputProfile, controller: String, isJoyCon: Bool) {
+    private func read(_ pad: GCPhysicalInputProfile, controller: String, isJoyCon: Bool, productCategory: String? = nil, vendorName: String? = nil) {
+        if productCategory == "Switch Pro Controller",
+           let hid, !hid.yieldProControllerIfActive(named: vendorName ?? "Pro Controller") {
+            return
+        }
         gcControllerIDs.insert(controller)
         func button(_ name: String) -> Bool { pad.buttons[name]?.isPressed ?? false }
         let dpad = pad.dpads[GCInputDirectionPad], lStick = pad.dpads[GCInputLeftThumbstick], rStick = pad.dpads[GCInputRightThumbstick]
